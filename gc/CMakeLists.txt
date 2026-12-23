@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.20)
+project(gc VERSION 0.1.0 LANGUAGES CXX)
+
+find_package(Threads REQUIRED)
+add_library(gc src/gc.cpp src/own.cpp)
+target_include_directories(gc PUBLIC include)
+target_compile_features(gc PUBLIC cxx_std_20)
+target_link_libraries(gc PUBLIC Threads::Threads)
+
+if(MSVC)
+    target_compile_options(gc PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(gc PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(gc_own_tests own_tests.cpp)
+    target_link_libraries(gc_own_tests PRIVATE gc)
+    add_test(NAME gc_own_tests COMMAND gc_own_tests)
+endif()

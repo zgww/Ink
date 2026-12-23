@@ -1,0 +1,30 @@
+if(NOT WIN32)
+    message(FATAL_ERROR "ink requires Win32, Direct2D and DirectWrite")
+endif()
+
+file(GLOB sources CONFIGURE_DEPENDS Core/*.cpp Canvas/*.cpp Dialog/*.cpp Layout/*.cpp View/*.cpp Naga/*.cpp)
+add_library(ink STATIC ${sources})
+target_include_directories(ink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(ink PUBLIC NAGA_STATIC NOMINMAX UNICODE _UNICODE)
+target_link_libraries(ink PUBLIC gc PRIVATE d2d1 dwrite windowscodecs d3d11 dxgi dxguid
+    dwmapi comctl32 comdlg32 imm32 user32 gdi32 ole32 shell32 uuid)
+if(MSVC)
+    target_compile_options(ink PUBLIC /utf-8 PRIVATE /MP)
+endif()
+
+foreach(icon arrow-down.png arrow-right.png)
+    configure_file(asset/${icon} asset/${icon} COPYONLY)
+endforeach()
+
+add_executable(ink_demo WIN32 examples/demo.cpp)
+target_link_libraries(ink_demo PRIVATE ink)
+
+if(BUILD_TESTING)
+    add_executable(ink_tests tests/gui.cpp)
+    target_link_libraries(ink_tests PRIVATE ink)
+    if(MSVC)
+        target_link_options(ink_tests PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:ink>")
+    endif()
+    add_test(NAME ink_tests COMMAND ink_tests)
+    set_tests_properties(ink_tests PROPERTIES TIMEOUT 30)
+endif()
