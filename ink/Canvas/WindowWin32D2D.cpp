@@ -1,4 +1,5 @@
 #include "../Dialog/Toast.h"
+#include "../Dialog/WindowsNotification.h"
 #include "../Core/Window.h"
 #include "../Core/ViewBase.h"
 #include "../Core/View.h"
@@ -81,6 +82,7 @@ void Window::initData() {
 }
 
 void Window::cleanData() {
+	if (notification) notification->dismiss();
 	if (!data) return;
 	WindowDataWin32* d = (WindowDataWin32*)data;
 	canvas->unbindWindow();
@@ -105,17 +107,7 @@ void Window::draw() {
 		if (rootView) {
 			rootView->draw(canvas.get());
 		}
-		if (toast && toast->visible) {
-			canvas->save();
-			canvas->fontSize(14);
-			auto width = canvas->textBounds(0, 0, toast->message.c_str(), nullptr, nullptr) + 32;
-			auto size = getClientSize();
-			toast->frame.setTight(width, 40);
-			toast->layout(&toast->frame);
-			canvas->translate((size.x - width) / 2, size.y - 64);
-			toast->draw(canvas.get());
-			canvas->restore();
-		}
+		if (toast) toast->drawOverlay(canvas.get(), w, h);
 		if (showFps) fps.draw(canvas.get(), (int)h);
 		canvas->endFrame();
 	}

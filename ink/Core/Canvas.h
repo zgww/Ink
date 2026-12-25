@@ -128,6 +128,7 @@ public:
 	// The caller owns the returned layout and can use it for caret hit testing.
 	IDWriteTextLayout* wrappedLayout(const std::string& text, float width);
 	void drawLayout(float x, float y, IDWriteTextLayout* layout);
+	void colorRange(IDWriteTextLayout* layout, unsigned start, unsigned length, int color);
 	float textBounds(float x, float y, const char* string, const char* end, float* bounds);
 	TextMetrics textMetrics();
 

@@ -50,7 +50,7 @@ void App::removeWindow(Window* win) {
 		win->onClosed->invoke(win);
 	}
 
-	if (win->toast && win->toast->dismissTimer) win->toast->dismissTimer->cancel();
+	dismissToast(win);
 	win->toast.reset();
 
 	if (win->rootView) {

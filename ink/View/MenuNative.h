@@ -17,6 +17,7 @@ public:
 	int id = 0;
 	std::string cmd;
 	std::string label;
+	bool enabled = true, checked = false, separator = false;
 	Ref<Closure<void(MenuNativeItem*)>> onActive{this};
 
 	Ref<RefList<MenuNativeItem>> children{this, gc::make<RefList<MenuNativeItem>>()};

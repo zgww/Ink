@@ -26,14 +26,15 @@ void TextArea::prepare(Canvas* canvas, float width) {
     canvas->fontSize(float(size));
     layoutText.Attach(canvas->wrappedLayout(displayed, width));
     if (!layoutText) return;
-    DWRITE_TEXT_METRICS metrics{};
-    layoutText->GetMetrics(&metrics);
-    extent = metrics.height;
     // Ink selections use code points, DirectWrite positions use UTF-16 units.
     offsets.assign(1, 0);
     for (unsigned char c : displayed) {
         if ((c & 0xc0) != 0x80) offsets.push_back(offsets.back() + (c >= 0xf0 ? 2 : 1));
     }
+    styleText(canvas, layoutText.Get(), displayed);
+    DWRITE_TEXT_METRICS metrics{};
+    layoutText->GetMetrics(&metrics);
+    extent = metrics.height;
     reveal = true;
 }
 
@@ -106,6 +107,7 @@ void TextArea::draw_self(Canvas* canvas) {
         canvas->fill();
     }
     canvas->restore();
+    drawMargin(canvas, layoutText.Get(), r.y - scroll, r.h);
 }
 
 void TextArea::place(int pos, bool extend) {

@@ -70,6 +70,8 @@ Ref<MouseEvent> newMouseEventFromMouseData(MouseData* md, Window* win) {
 void dispatchMouseEvent(ViewBase* rootView, MouseData* md, Window* win) {
 	if (!rootView) return;
 	ViewBase* hit = rootView->hitTest(md->clientX, md->clientY);
+	// A captured drag can end outside the client area. Let root listeners finish it.
+	if (!hit && md->isMouseUp) hit = rootView;
 	if (!hit) return;
 
 	if (md->isMouseDown) {

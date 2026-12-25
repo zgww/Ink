@@ -11,6 +11,7 @@ class ViewBase;
 class View;
 class App;
 class Toast;
+class WindowsNotification;
 
 class Window : public Emitter {
 public:
@@ -22,6 +23,7 @@ public:
 	Ref<ViewBase> rootView{this};
 	Ref<Canvas> canvas{this};
 	Ref<Toast> toast{this};
+	Ref<WindowsNotification> notification{this};
 
 	bool borderless = false;
 	int borderlessTitleHeight = 38;

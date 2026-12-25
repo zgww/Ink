@@ -1362,6 +1362,14 @@ void Canvas::text(float x, float y, const char* string) {
 	layout->Release();
 }
 
+void Canvas::colorRange(IDWriteTextLayout* layout, unsigned start, unsigned length, int color) {
+	auto ctx = static_cast<CanvasCtx*>(data);
+	if (!layout || !ctx || !ctx->rt) return;
+	Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+	if (SUCCEEDED(ctx->rt->CreateSolidColorBrush(color_from_int(color, 1), &brush)))
+		layout->SetDrawingEffect(brush.Get(), {start, length});
+}
+
 void Canvas::drawLayout(float originX, float originY, IDWriteTextLayout* layout) {
 	auto ctx = static_cast<CanvasCtx*>(data);
 	if (!ctx || !ctx->rt || !ctx->fillBrush || !layout) return;

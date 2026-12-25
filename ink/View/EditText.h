@@ -126,7 +126,7 @@ public:
 
 	void layoutContent(Frame* ctx);
 	void setValue_notInFocus(std::string v);
-	void setValue(std::string v);
+	virtual void setValue(std::string v);
 	std::string getValue() { return this->value; }
 
 	void setFont_size(int v);
@@ -152,7 +152,7 @@ public:
 
 	Ref<Closure<void(EditText* et)>> onValueChanged{this};
 	void notify_changed(bool by_user_event);
-	void set_value(std::string nvalue, bool by_user_event);
+	virtual void set_value(std::string nvalue, bool by_user_event);
 
 	Timer* gocDragTimer();
 
@@ -196,7 +196,7 @@ public:
 
 	void _update_drag();
 	void reset_text_editing();
-	void draw_editing(Canvas* canvas, int h);
+	void draw_editing(Canvas* canvas, float y, float h);
 	void set_text_editing(TextEditingEvent* evt);
 	// 选择全部
 	void selectAll();

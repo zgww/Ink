@@ -8,9 +8,36 @@
 #include <vector>
 #include <string>
 #include <functional>
+#include "VirtualList.h"
+
+class TreeView : public VirtualList {
+  public:
+    using VirtualList::VirtualList;
+    struct Item {
+        int depth;
+        std::string title;
+        bool expanded = true;
+    };
+    // Preorder, starting at depth 0. Item indices remain stable when branches collapse.
+    bool setItems(std::vector<Item> nodes);
+    void toggle(int id);
+    int selectedItem() const { return current < 0 ? -1 : shown[current]; }
+    Ref<Closure<void(int, bool)>> onExpanded{this};
+    const char* getClassName() const override { return "TreeView"; }
+
+  private:
+    using VirtualList::setSource;
+    std::vector<Item> items;
+    std::vector<int> shown;
+    bool branch(int id) const;
+    void rebuild();
+    void drawRow(Canvas*, int, float, float) override;
+    void clickRow(int, float) override;
+    bool key(int) override;
+};
 //
-//class TreeState : public GuiObject {
-//public:
+// class TreeState : public GuiObject {
+// public:
 //	std::vector<void*> roots;
 //	std::function<std::string(void*)> getId;
 //	std::function<std::vector<void*>(void*)> getItemChildren;
@@ -36,8 +63,8 @@
 //	virtual const char* getClassName() const { return "TreeState"; }
 //};
 //
-//class TreeView : public LayoutLinear {
-//public:
+// class TreeView : public LayoutLinear {
+// public:
 //	Ref<TreeState> state{this, gc::make<TreeState>()};
 //	Ref<Closure<void(Node*, void*, int)>> reactItem{this};
 //	Ref<Closure<void(Event*, ViewBase*, void*)>> cbOnEvent_forItemView{this};
@@ -50,19 +77,18 @@
 //};
 
 class TreeSelfCtrlView : public LayoutLinear {
-public:
-	bool open = true;
-	bool hasKids = true;
-	int deep = 0;
-	bool isSelected = false;
+  public:
+    bool open = true;
+    bool hasKids = true;
+    int deep = 0;
+    bool isSelected = false;
 
-	TreeSelfCtrlView();
-	void onEvent(Event* e) override;
-	bool calcVisible();
-	void clearSelect();
-	void updateForOpen();
-	void react() override;
+    TreeSelfCtrlView();
+    void onEvent(Event* e) override;
+    bool calcVisible();
+    void clearSelect();
+    void updateForOpen();
+    void react() override;
 
-	virtual const char* getClassName() const override { return "TreeSelfCtrlView"; }
-
+    virtual const char* getClassName() const override { return "TreeSelfCtrlView"; }
 };

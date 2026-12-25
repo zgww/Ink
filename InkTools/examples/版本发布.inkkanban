@@ -1,0 +1,20 @@
+{"format":"ink-kanban/1","columns":[
+  [
+    {"title":"准备发布说明","notes":"整理新增功能、截图和升级步骤","owner":"林然","tag":"文档","due":"2026-12-28","priority":1,"archived":false},
+    {"title":"确认移动端页面布局","notes":"检查窄屏时的按钮和标题换行","owner":"叶青","tag":"设计","due":"2026-12-29","priority":0,"archived":false},
+    {"title":"整理用户反馈","notes":"按场景归类本周的反馈","owner":"孟夏","tag":"产品","due":"","priority":0,"archived":false}
+  ],
+  [
+    {"title":"完善任务搜索","notes":"支持按负责人、标签和说明检索\n核对大小写混合的关键词","owner":"陈川","tag":"开发","due":"2026-12-25","priority":2,"archived":false},
+    {"title":"更新快捷键说明","notes":"补充任务编辑和撤销示例","owner":"林然","tag":"文档","due":"2026-12-27","priority":1,"archived":false}
+  ],
+  [
+    {"title":"验证看板数据迁移","notes":"检查中文路径、空看板和归档任务","owner":"徐辉","tag":"测试","due":"2026-12-24","priority":2,"archived":false},
+    {"title":"核对交互细节","notes":"逐项检查拖动和筛选的反馈","owner":"叶青","tag":"设计","due":"2026-12-26","priority":1,"archived":false}
+  ],
+  [
+    {"title":"确认发布范围","notes":"完成需求评审，记录本期目标","owner":"孟夏","tag":"产品","due":"2026-12-21","priority":2,"archived":false},
+    {"title":"完成原型设计","notes":"同步四列看板和任务编辑界面","owner":"叶青","tag":"设计","due":"2026-12-22","priority":1,"archived":false},
+    {"title":"补充日期校验","notes":"覆盖闰年和月末日期","owner":"陈川","tag":"开发","due":"2026-12-23","priority":0,"archived":false}
+  ]
+]}

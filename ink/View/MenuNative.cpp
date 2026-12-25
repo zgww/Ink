@@ -100,10 +100,16 @@ static HMENU _buildNativeMenuRecursive(MenuNativeItem* item) {
 	for (int i = 0; i < l; i++) {
 		MenuNativeItem* kid = item->children->get(i);
 		if (!kid) continue;
+		if (kid->separator) {
+			AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+			continue;
+		}
 		UINT flags = MF_STRING;
+		if (!kid->enabled) flags |= MF_GRAYED;
+		if (kid->checked) flags |= MF_CHECKED;
 		std::wstring wlabel = Utf8Util::toutf16(kid->label);
 		if (kid->children->size() > 0) {
-			flags = MF_POPUP;
+			flags |= MF_POPUP;
 			HMENU hSubMenu = _buildNativeMenuRecursive(kid);
 			AppendMenuW(hMenu, flags | MF_STRING, (UINT_PTR)hSubMenu, wlabel.c_str());
 		} else {
@@ -190,7 +196,7 @@ void MenuNative::destroy() {
 }
 
 bool MenuNative::dispatchCommand(MenuNativeItem* item, Window* win, int commandId) {
-	if (!item) return false;
+	if (!item || !item->enabled || item->separator) return false;
 	if (item->commandId == commandId) {
 		if (item->onActive) {
 			item->onActive->invoke(item);

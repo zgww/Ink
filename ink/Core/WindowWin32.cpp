@@ -11,6 +11,7 @@
 #include "../Naga/Utf8Util.h"
 #include "../View/MenuNative.h"
 #include "../View/SystemTrayIcon.h"
+#include "../Dialog/WindowsNotification.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -495,6 +496,10 @@ static LRESULT CALLBACK WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 		Mouse_onWheel(winId, x, y, deltaY, deltaX, shift, alt, ctrl);
 		break;
 	}
+	case WM_SYSKEYDOWN:
+		// Windows can deliver Shift+F10 as a system key. Keep other system shortcuts native.
+		if (wParam != VK_F10 || !(GetKeyState(VK_SHIFT) & 0x8000) || (lParam & (1L << 29))) break;
+		[[fallthrough]];
 	case WM_KEYDOWN: {
 		bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
 		bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
@@ -565,6 +570,9 @@ static LRESULT CALLBACK WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 		lParam = lParam & ~ISC_SHOWUICOMPOSITIONWINDOW;
 		break;
 	}
+	case INK_WM_NOTIFICATION:
+		if (win && win->notification) win->notification->handleMessage(unsigned(wParam), unsigned(lParam));
+		return 0;
 	case FUI_WM_TRAYICON://自定义的托盘消息
 	{
 		// lParam是消息类型

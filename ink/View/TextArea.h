@@ -11,12 +11,17 @@ class TextArea : public EditText {
     int size = 0;
     bool reveal = true;
     void prepare(Canvas* canvas, float width);
-    UINT32 offset(int rune) const;
     int hit(float x, float y) const;
     void place(int pos, bool extend);
     void mouse(MouseEvent* event);
     void key(KeyEvent* event);
+protected:
+    UINT32 offset(int rune) const;
+    void invalidateTextLayout() { layoutText.Reset(); invalidDraw(); }
+    virtual void styleText(Canvas*, IDWriteTextLayout*, const std::string&) {}
+    virtual void drawMargin(Canvas*, IDWriteTextLayout*, float, float) {}
 public:
+    void revealSelection() { reveal = true; invalidDraw(); }
     TextArea();
     void draw_self(Canvas* canvas) override;
     void onEvent(Event* event) override;

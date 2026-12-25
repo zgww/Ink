@@ -301,7 +301,7 @@ Range mkRange(int start, int end) {
 
 		 {
 			 canvas->fontSize(this->font_size);
-			 // nvgFontFace(vg, "sans");
+			 canvas->fontFace(this->font_face.c_str());
 
 			 // float x = this->margin.left
 			 // float y = this->margin.top
@@ -319,7 +319,11 @@ Range mkRange(int start, int end) {
 					 + Utf8Util::substr(value, range.end);
 			 }
 			 const auto& display = text_editing ? preview : value;
-			 float caretY = 4;
+			 const auto metrics = canvas->textMetrics();
+			 const float lineYStart = (contentRect.h - metrics.lineh) / 2.0f;
+			 // Match the font's em height, excluding the extra space above and below the glyphs.
+			 const float caretH = std::min({float(font_size), metrics.lineh, contentRect.h});
+			 const float caretY = (contentRect.h - caretH) / 2.0f;
 
 			 //绘制光标
 			 if (this->caret->isBlinking() && this->caret->show) {
@@ -330,7 +334,7 @@ Range mkRange(int start, int end) {
 					 + measurePrefix(display, range.start + (text_editing ? text_editing->start : 0));
 				 canvas->fillColorByInt32((this->caret_color));//nvgRGBA(255, 255, 255, 128));
 				 canvas->beginPath();
-				 canvas->rect(maxFloat(0, caretX + 1), caretY, 2, h - caretY * 2); // 2 )
+				 canvas->rect(maxFloat(0, caretX + 1), caretY, 2, caretH);
 				 canvas->fill();
 			 }
 
@@ -349,14 +353,11 @@ Range mkRange(int start, int end) {
 				 canvas->fillColorByInt32(0xc97ed3ff); //nvgRGBA(255, 255, 255, 128));
 				 // nvgFillColor(vg, mkNVGColorByInt(0xffdddddd)) //nvgRGBA(255, 255, 255, 128));
 				 canvas->beginPath();
-				 canvas->rect(x, caretY, end_x - x, h - caretY * 2);
+				 canvas->rect(x, caretY, end_x - x, caretH);
 				 canvas->fill();
 			 }
 			 //绘制ime合成
-			 this->draw_editing(canvas, h);
-
-			 auto metrics = canvas->textMetrics();
-			 float lineYStart = (contentRect.h - metrics.lineh) / 2.0f;
+			 this->draw_editing(canvas, caretY, caretH);
 			 //占位内容
 			 if (display.empty() && !this->placeholder.empty()) {
 				 // nvgFillColor(vg, nvgRGBA(255,255,255,64));
@@ -570,6 +571,7 @@ Range mkRange(int start, int end) {
 	 bounds[2] = 0.0;
 	 bounds[3] = 0.0;
 	 int charLen = Utf8Util_numCharLen(text.c_str(), pos);
+	 this->_canvas->fontFace(this->font_face.c_str());
 	 this->_canvas->fontSize(this->font_size);
 	 float w = this->_canvas->textBounds(0, 0, text.c_str(), text.c_str() + charLen, bounds);
 
@@ -744,19 +746,16 @@ Range mkRange(int start, int end) {
 	 this->invalidDraw();
  }
 
- void EditText::draw_editing(Canvas* canvas, int h) {
+ void EditText::draw_editing(Canvas* canvas, float caretY, float caretH) {
 	 if (this->text_editing == nullptr) {
 		 return;
 	 }
 	 float x0 = get_x_of_position(selection.get_asc_range().start) + draw_offset;
 	 float x1 = x0 + measurePrefix(text_editing->text, Utf8Util_length(text_editing->text.c_str()));
 
-	 float caretY = 8;
-	 // int h = this->layoutCtx.height
-
-	 canvas->fillColorByInt32((0xc97ed3ff)); //nvgRGBA(255, 255, 255, 128));
+	 canvas->fillColorByInt32(0xc97ed3ff);
 	 canvas->beginPath();
-	 canvas->rect(x0, caretY, x1 - x0, h - caretY * 2);
+	 canvas->rect(x0, caretY, x1 - x0, caretH);
 	 canvas->fill();
  }
 
