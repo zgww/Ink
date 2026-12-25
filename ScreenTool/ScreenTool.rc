@@ -1,3 +1,18 @@
+#include <windows.h>
+#pragma code_page(65001)
 101 ICON "app.ico"
 102 RCDATA "icons.rgba"
 103 RCDATA "tools.rgba"
+
+200 DIALOGEX 0, 0, 272, 94
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Heju API"
+FONT 9, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "API Key   ·   www.hejuapi.com", -1, 10, 8, 248, 12
+    EDITTEXT 201, 10, 23, 252, 16, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT "存储位置：Windows 凭据管理器", -1, 10, 44, 252, 12
+    PUSHBUTTON "移除密钥", 202, 10, 66, 56, 18
+    DEFPUSHBUTTON "保存并查询", IDOK, 133, 66, 70, 18
+    PUSHBUTTON "取消", IDCANCEL, 210, 66, 52, 18
+END

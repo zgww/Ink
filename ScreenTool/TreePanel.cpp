@@ -63,10 +63,17 @@ std::string TreePanel::selection() const {
 }
 
 int TreePanel::reveal(const std::string& value) {
-    for (int i=0;i<int(rows.size());++i) if (rows[i].first->value==value) {
-        selected=rows[i].first;
-        invalidDraw();
-        return int(i*rowHeight);
+    std::function<bool(TreeEntry&)> find=[&](TreeEntry& node) {
+        if (node.value==value) { selected=&node; return true; }
+        for (auto& child:node.children) if (find(child)) { node.open=true; return true; }
+        return false;
+    };
+    if (hasTree() && find(root)) {
+        rebuild();
+        for (int i=0;i<int(rows.size());++i) if (rows[i].first==selected) {
+            invalidDraw();
+            return int(i*rowHeight);
+        }
     }
     return 0;
 }

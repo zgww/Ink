@@ -1,0 +1,12 @@
+set(version 1.0.3537.50)
+set(hash 5ea526bbd728adda0da4d31219267e96460494a427e4894c4e09d9f320f4b9aa)
+set(package "${sdk}.zip")
+if(EXISTS "${package}")
+    file(SHA256 "${package}" actual)
+endif()
+if(NOT actual STREQUAL hash)
+    file(DOWNLOAD "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${version}/microsoft.web.webview2.${version}.nupkg"
+        "${package}" EXPECTED_HASH SHA256=${hash} TLS_VERIFY ON TIMEOUT 90)
+endif()
+file(ARCHIVE_EXTRACT INPUT "${package}" DESTINATION "${sdk}")
+file(TOUCH "${sdk}/ready")

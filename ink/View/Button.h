@@ -7,11 +7,13 @@
 
 class ImageView;
 class TextView;
+class Image;
 
 class Button : public LayoutLinear {
 public:
 	std::string label = "Button";
 	std::string src;
+	Ref<Image> icon{this};
 	int iconSize = 16;
 	int labelColor = 0xffffffff;
 	float fontSize = 14.0f;
@@ -25,6 +27,7 @@ public:
 	Button();
 	void setLabel(const std::string& l);
 	void setSrc(const std::string& s);
+	void setIcon(Image* image);
 	void setFontSize(float s);
 	void setLabelColor(int c);
 	void setNormalBg(int c);

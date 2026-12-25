@@ -30,6 +30,10 @@ void Button::setSrc(const std::string& s) {
 
 }
 
+void Button::setIcon(Image* image) {
+	icon = pinRef(image);
+}
+
 void Button::setFontSize(float s) {
 	if (fontSize != s) {
 		fontSize = s;
@@ -87,16 +91,19 @@ void Button::react()
 
 	auto& o = *this;
 
-	o.row().aic().jcc();
-
 	this->backgroundColor = isActive
 		? this->activeBg
 		: this->hover ? this->hoverBg: this->normalBg;
 
-	if (src != "") {
-		RN(ImageView, LINE_KEY) {
-			o.setSrc(src);
-			o.margin.right = !src.empty() && !label.empty() ? 6.f : 0.f;
+	if (icon || !src.empty()) {
+		RN(ImageView, icon ? "icon" : "src") {
+			if (icon) {
+				o._img = icon;
+				o.width = o.height = float(iconSize);
+			} else {
+				o.setSrc(src);
+			}
+			o.margin.right = label.empty() ? 0.f : 6.f;
 		}REND;
 	}
 

@@ -21,10 +21,15 @@ constexpr struct { Page page; int glyph; const char* title; } pages[] = {
     {Page::color, pipette, "屏幕取色"}, {Page::history, clipboard, "剪贴板历史"},
     {Page::launch, rocket, "快捷启动"}, {Page::qr,qrIcon,"二维码工具"}, {Page::record,video,"屏幕录制"},
     {Page::live,mini,"实时区域预览"}, {Page::displays,monitorIcon,"显示器信息"},
+    {Page::markdown,pencil,"Markdown 编辑"}, {Page::metadata,image,"图片元数据"},
     {Page::pin, pinIcon, "窗口置顶"}, {Page::handles, duplicate, "窗口句柄"}, {Page::probe,crosshair,"窗口探针"},
     {Page::automation,network,"UI Automation"}, {Page::dependencies, file, "DLL 依赖"}, {Page::pe, folder, "PE 结构"},
-    {Page::resources,boxes,"PE 资源"}, {Page::locks,fileLock,"文件占用查询"}, {Page::errors,alert,"错误码查询"},
-    {Page::inspector,bug,"Ink 调试器"}
+    {Page::resources,boxes,"PE 资源"}, {Page::portable,folder,"程序便携化检查器"},
+    {Page::locks,fileLock,"文件占用查询"}, {Page::errors,alert,"错误码查询"},
+    {Page::inspector,bug,"Ink 调试器"}, {Page::processes,network,"进程与线程"},
+    {Page::processTree,network,"进程树分析器"}, {Page::kernelHandles,boxes,"句柄查看器"}, {Page::ports,network,"端口与连接"},
+     {Page::server,folder,"HTTP 静态服务"}, {Page::communication,network,"通信工作台"},
+     {Page::ssh,network,"SSH 客户端管理器"}
 };
 
 }
@@ -205,11 +210,14 @@ Button* Hub::button(Node* parent, int glyph, const std::string& caption, Action 
                     bool primary, const std::string& tip) {
     ToolButton* result = nullptr;
     Node& o = *parent;
-    auto key = std::format("button:{}:{}",int(a),a == Action::page || a == Action::group ? index : 0);
+    auto key = std::format("button:{}:{}",int(a),a == Action::page || a == Action::group || a==Action::selectTag ? index : 0);
     bool nav = a == Action::page;
     bool row = a == Action::select;
     bool marked = (a == Action::mark && shown[index].marked) || (a == Action::favorite && shown[index].id);
-    bool active = (nav && index == int(page)) || marked || a == filter || (a == Action::group && index == int(developer));
+    bool active = (nav && index == int(page)) || marked || a == filter || (a == Action::group && index == int(developer)) ||
+                  (a==Action::selectTag && index==selectedTag) ||
+                  (a==Action::communicationMode && index==int(communicationModeValue)) ||
+                  (a==Action::communicationTransport && index==communicationTransportKind);
     RN(ToolButton, key) {
         result = &o;
         o.atlas = icons;
@@ -227,7 +235,7 @@ Button* Hub::button(Node* parent, int glyph, const std::string& caption, Action 
         o.hitTestType = "nochildren";
         o.name = tip.empty() ? caption : tip;
         o.expandable = row;
-        if (nav || row) o.jcs();
+        if (nav || row || a==Action::selectTag) o.jcs();
         if (row) {
             grow(&o);
             o.swatch = page == Page::color ? int(0xff000000 | shown[index].format) : 0;
@@ -275,10 +283,13 @@ void Hub::sidebar(LayoutLinear* nav) {
             grow(tab);
         }
     } REND;
-    for (size_t i=0;i<std::size(pages);++i) {
-        if ((i >= 10) != developer) continue;
-        auto entry = pages[i];
-        button(&o,entry.glyph,entry.title,Action::page,int(entry.page))->margin.bottom = 3;
+    bool devGroup=false;
+    for (auto entry : pages) {
+        if (entry.page==Page::pin) devGroup=true;
+        if (devGroup!=developer) continue;
+        auto pageButton=button(&o,entry.glyph,entry.title,Action::page,int(entry.page));
+        pageButton->height = developer ? 22 : 30;
+        pageButton->margin.bottom = developer ? 0 : 1;
     }
     spacer(&o);
     RN(LayoutLinear,"footer") {
@@ -544,6 +555,361 @@ void Hub::diagnosticsPage(LayoutLinear* body) {
     listResults(body,tree->error,display?monitorIcon:alert,false,false,[](LayoutLinear*){});
 }
 
+void Hub::systemPage(LayoutLinear* body, TreePanel* tree, const char* title, int glyph) {
+    Node& o=*body;
+    bool busy=systemReading[page].valid();
+    RN(LayoutLinear,"header") {
+        o.height=82;
+        label(&o,title,22);
+        spacer(&o);
+        if (!busy) button(&o,refresh,"刷新",Action::refresh);
+    } REND;
+    if (tree->hasTree() && !busy) return treeResults(body,tree);
+    inputBar(body,-1,"",Action::add,0,false);
+    listResults(body,busy?"正在读取实时快照…":tree->error.empty()?"尚未读取数据":tree->error,
+        glyph,false,false,[](LayoutLinear*){});
+}
+
+void Hub::metadataPage(LayoutLinear* body) {
+    Node& o=*body;
+    bool busy=photoJob.valid();
+    RN(LayoutLinear,"header") {
+        o.height=68;
+        label(&o,"图片元数据",22);
+        spacer(&o);
+        if (busy) label(&o,savingPhoto?"正在保存…":"正在读取…",14,accent,"status");
+        else if (selectedTag<0) {
+            button(&o,folder,"打开图片",Action::openImage,0,photo.path.empty());
+            if (!photo.fields.empty()) button(&o,pencil,"编辑元数据",Action::editMetadata,0,true)->margin.left=8;
+        } else {
+            button(&o,-1,"取消",Action::cancelMetadata);
+            button(&o,duplicate,"另存为",Action::saveImageAs)->margin.left=8;
+            button(&o,save,"保存",Action::saveImage,0,true)->margin.left=8;
+        }
+    } REND;
+    if (busy || photo.path.empty()) {
+        listResults(body,busy?"处理中…":"尚未打开图片",image,false,false,[](LayoutLinear*){});
+        return;
+    }
+    RN(LayoutLinear,"photoSummary") {
+        o.height=80;
+        if (photoPreview) {
+            RN(ImageView,"photo") {
+                o.width=90; o.height=70; o.margin.right=14; o.backgroundColor=bg;
+                o._img=photoPreview; o.setImageMode(ImageMode_Contain);
+            } REND;
+        }
+        RN(LayoutLinear,"details") {
+            grow(&o); o.column().aiMaxOrStretch();
+            label(&o,utf8(photo.path.filename().wstring()),16)->overflowEllipsis=true;
+            label(&o,std::format("{}   ·   {} × {} px   ·   {:.1f} KB{}",photo.format,photo.width,photo.height,
+                photo.bytes/1024.,photo.fields.empty()?"   ·   只读":""),13,muted,"size")->margin.top=6;
+        } REND;
+    } REND;
+    if (selectedTag<0) return treeResults(body,photoTree.get());
+    RN(LayoutLinear,"editImage") {
+        grow(&o); o.row().aiStretch(); o.margin.top=12; o.border.t.set(1,rule);
+        RN(ScrollArea,"tags") {
+            o.width=156; o.useMaxWidthConstraint=true; o.aiMaxOrStretch(); o.padding.top=8;
+            RN(LayoutLinear,"fields") {
+                o.column().aiMaxOrStretch(); o.padding.right=8;
+                for (int i=0;i<int(photo.fields.size());++i) {
+                    auto b=button(&o,-1,photo.fields[i].label,Action::selectTag,i);
+                    b->height=36; b->needClip=true;
+                    if (i!=selectedTag) b->setNormalBg(0);
+                }
+            } REND;
+        } REND;
+        RN(LayoutLinear,"editField") {
+            grow(&o); o.column().aiMaxOrStretch(); o.padding.left=16; o.border.l.set(1,rule);
+            auto& f=photo.fields[selectedTag];
+            auto title=label(&o,f.label,15,ink); title->margin=mkInset(14,0,10,0); title->overflowEllipsis=true;
+            grow(tagEditor.get()); tagEditor->padding.setAll(12); tagEditor->font_size=15;
+            tagEditor->color=tagEditor->caret_color=ink; tagEditor->border.setAll(1,0xffcdd9da);
+            tagEditor->radius.setAll(6);
+            tagEditor->placeholder=photo.format=="JPEG" && (f.key=="Author" || f.key=="Keywords")?"示例：项目一; 项目二":"";
+            o.placeKid(tagEditor.get());
+        } REND;
+    } REND;
+}
+
+void Hub::markdownPage(LayoutLinear* body) {
+    Node& o=*body;
+    RN(LayoutLinear,"header") {
+        o.height=70;
+        label(&o,"Markdown",22);
+        spacer(&o);
+        button(&o,plus,"",Action::newMd,0,false,"新建文档");
+        button(&o,folder,"打开",Action::openMd)->margin.left=8;
+        button(&o,save,"保存",Action::saveMd,0,true)->margin.left=8;
+        button(&o,duplicate,"另存为",Action::saveMdAs)->margin.left=8;
+    } REND;
+    RN(LayoutLinear,"document") {
+        o.height=32;
+        auto name=label(&o,mdPath.empty()?"未命名.md":utf8(mdPath.wstring()),13,muted);
+        grow(name); name->overflowEllipsis=true;
+        if (mdDirty) label(&o,"未保存",13,accent,"dirty");
+    } REND;
+    RN(LayoutLinear,"markdown") {
+        grow(&o); o.row().aiStretch();
+        o.border.setAll(1,rule);
+        RN(LayoutLinear,"source") {
+            grow(&o); o.column().aiMaxOrStretch(); o.backgroundColor=bg;
+            label(&o,"源码",13,muted)->margin=mkInset(10,12,0,12);
+            grow(mdEditor.get()); mdEditor->font_size=15; mdEditor->backgroundColor=0;
+            mdEditor->color=mdEditor->caret_color=ink; mdEditor->padding.setAll(12);
+            o.placeKid(mdEditor.get());
+        } REND;
+        RN(LayoutLinear,"preview") {
+            grow(&o); o.column().aiMaxOrStretch();
+            label(&o,"实时预览",13,accent)->margin=mkInset(10,12,0,12);
+            grow(mdPreview.get()); mdPreview->padding.setAll(12);
+            o.placeKid(mdPreview.get());
+        } REND;
+    } REND;
+}
+
+void Hub::serverPage(LayoutLinear* body) {
+    Node& o=*body;
+    RN(LayoutLinear,"header") {
+        o.height=76;
+        label(&o,"HTTP 静态服务",22);
+        spacer(&o);
+        label(&o,std::format("0.0.0.0   ·   免登录   ·   {} 个运行中",servers.size()),14,accent,"status");
+    } REND;
+    RN(LayoutLinear,"serverControls") {
+        o.height=42;
+        button(&o,folder,"选择目录",Action::chooseDirectory);
+        spacer(&o);
+        label(&o,"端口",14,muted)->margin.right=10;
+        serverPort->width=86;
+        serverPort->height=38;
+        o.placeKid(serverPort.get());
+        button(&o,launch,"启动服务",Action::startServer,0,true)->margin.left=12;
+    } REND;
+    RN(LayoutLinear,"directory") {
+        o.height=62;
+        auto text=label(&o,serverDirectory.empty()?"拖入文件夹":utf8(serverDirectory.wstring()),14,muted);
+        grow(text); text->setWrap(true); text->setMaxLine(2); text->overflowEllipsis=true;
+    } REND;
+    label(body,"服务记录",15)->margin.bottom=12;
+    listResults(body,"暂无服务记录",folder,!shown.empty(),false,[this](LayoutLinear* rows) {
+        Node& o=*rows;
+        const auto address=serverAddress();
+        for (int i=0;i<int(shown.size());++i) {
+            auto& entry=shown[i];
+            bool active=servers.contains(entry.id);
+            RN(LayoutLinear,i) {
+                o.height=76; o.border.b.set(1,rule); o.padding.right=12;
+                RN(LayoutLinear,"serverEntry") {
+                    grow(&o); o.column().aiMaxOrStretch().jcc();
+                    auto line=label(&o,entry.text,14,ink,"path");
+                    line->overflowEllipsis=true;
+                    label(&o,std::format("{}   ·   http://{}:{}/",active?"运行中":"已停止",address,entry.format),13,active?accent:muted,"url")->margin.top=5;
+                } REND;
+                button(&o,pencil,"",Action::edit,i,false,"使用此配置");
+                button(&o,duplicate,"",Action::copyServer,i,false,"复制地址");
+                if (active) {
+                    button(&o,arrow,"",Action::openServer,i,false,"在浏览器打开");
+                    button(&o,stopIcon,"停止",Action::stopServer,i);
+                } else {
+                    button(&o,trash,"",Action::remove,i,false,"删除记录");
+                    button(&o,launch,"启动",Action::restartServer,i);
+                }
+            } REND;
+        }
+    });
+}
+
+void Hub::communicationPage(LayoutLinear* body) {
+    Node& o=*body;
+    const auto title=communicationModeValue==CommMode::modbusSimulator?"Modbus 仿真":
+        communicationModeValue==CommMode::modbusHelper?"Modbus 助手":
+        communicationModeValue==CommMode::serial?"串口助手":"网络助手";
+    RN(LayoutLinear,"header") {
+        o.height=62;
+        label(&o,"通信工作台",22);
+        spacer(&o);
+        label(&o,commTransport.connected()?"已连接":modbusSimulator.running()?"仿真运行中":"未连接",14,
+            commTransport.connected()||modbusSimulator.running()?accent:muted,"status");
+        if (!commLog.empty()) button(&o,trash,"",Action::communicationClear,0,false,"清空收发日志");
+    } REND;
+    RN(LayoutLinear,"modes") {
+        o.height=38; o.margin.bottom=8;
+        const char* names[]={"Modbus 仿真","Modbus 助手","串口助手","网络助手"};
+        for (int i=0;i<4;++i) {
+            auto b=button(&o,-1,names[i],Action::communicationMode,i);
+            b->height=34; b->margin.right=4; if (i!=int(communicationModeValue)) b->setNormalBg(0);
+        }
+    } REND;
+    auto edit=[&](LayoutLinear* row,const Ref<EditText>& input,const char* hint,float width) {
+        input->width=width; input->height=36; input->placeholder=hint; input->padding.setAxis(0,9);
+        row->placeKid(input.get());
+    };
+    auto text=[&](LayoutLinear* row,const char* value) { label(row,value,13,muted)->margin.right=8; };
+    if (communicationModeValue==CommMode::modbusSimulator) {
+        RN(LayoutLinear,"sim") {
+            o.height=42; text(&o,"监听端口"); edit(&o,commPort,"502",84); text(&o,"站号"); edit(&o,commUnit,"1",64);
+            button(&o,launch,"启动仿真",Action::communicationStart,0,true)->margin.left=12;
+            button(&o,stopIcon,"停止",Action::communicationStop)->margin.left=8;
+        } REND;
+        label(body,"仿真器支持 Modbus TCP 功能码 01、02、03、04、05、06、15、16，读操作返回零值，写操作返回标准确认帧。",13,muted)->margin.bottom=10;
+    } else if (communicationModeValue==CommMode::modbusHelper) {
+        RN(LayoutLinear,"transport") {
+            o.height=40;
+            auto serial=button(&o,-1,"RTU 串口",Action::communicationTransport,0);
+            serial->height=34; serial->margin.right=4; if (communicationTransportKind!=0) serial->setNormalBg(0);
+            auto tcp=button(&o,-1,"TCP 网络",Action::communicationTransport,1);
+            tcp->height=34; if (communicationTransportKind!=1) tcp->setNormalBg(0);
+            spacer(&o);
+            button(&o,launch,"打开连接",Action::communicationOpen,0,true);
+            button(&o,closeIcon,"关闭",Action::communicationClose)->margin.left=8;
+        } REND;
+        RN(LayoutLinear,"connection") {
+            o.height=42;
+            if (communicationTransportKind==0) { text(&o,"串口"); edit(&o,commTarget,"COM3",100); text(&o,"波特率"); edit(&o,commBaud,"115200",92); }
+            else { text(&o,"主机"); edit(&o,commTarget,"127.0.0.1",150); text(&o,"端口"); edit(&o,commPort,"502",78); }
+            text(&o,"站号"); edit(&o,commUnit,"1",58);
+        } REND;
+        RN(LayoutLinear,"request") {
+            o.height=42; text(&o,"功能码"); edit(&o,commFunction,"3",58); text(&o,"地址"); edit(&o,commAddress,"0",74);
+            text(&o,"数量"); edit(&o,commCount,"1",74);
+            button(&o,network,"发送读请求",Action::communicationSend,0,true)->margin.left=12;
+        } REND;
+        RN(LayoutLinear,"payload") {
+            o.height=42; text(&o,"原始帧"); edit(&o,commPayload,"留空自动生成，或输入 01 03 00 00 00 01",NAN_F);
+            button(&o,duplicate,"发送帧",Action::communicationSend)->margin.left=10;
+        } REND;
+    } else if (communicationModeValue==CommMode::serial) {
+        RN(LayoutLinear,"serial") {
+            o.height=42; text(&o,"串口"); edit(&o,commTarget,"COM3",120); text(&o,"波特率"); edit(&o,commBaud,"115200",100);
+            button(&o,launch,"打开",Action::communicationOpen,0,true)->margin.left=12;
+            button(&o,closeIcon,"关闭",Action::communicationClose)->margin.left=8;
+        } REND;
+        RN(LayoutLinear,"payload") {
+            o.height=42; text(&o,"发送"); edit(&o,commPayload,"十六进制，例如 01 02 FF 00",NAN_F);
+            button(&o,network,"发送",Action::communicationSend)->margin.left=10;
+        } REND;
+    } else {
+        RN(LayoutLinear,"networkType") {
+            o.height=40;
+            auto tcp=button(&o,-1,"TCP 客户端",Action::communicationTransport,0);
+            tcp->height=34; tcp->margin.right=4; if (commNetworkUdp) tcp->setNormalBg(0);
+            auto udp=button(&o,-1,"UDP 客户端",Action::communicationTransport,1);
+            udp->height=34; if (!commNetworkUdp) udp->setNormalBg(0);
+            spacer(&o); button(&o,launch,"连接",Action::communicationOpen,0,true);
+            button(&o,closeIcon,"关闭",Action::communicationClose)->margin.left=8;
+        } REND;
+        RN(LayoutLinear,"network") {
+            o.height=42; text(&o,"主机"); edit(&o,commTarget,"127.0.0.1",170); text(&o,"端口"); edit(&o,commPort,"502",84);
+        } REND;
+        RN(LayoutLinear,"payload") {
+            o.height=42; text(&o,"发送"); edit(&o,commPayload,"十六进制，例如 48 65 6C 6C 6F",NAN_F);
+            button(&o,network,"发送",Action::communicationSend)->margin.left=10;
+        } REND;
+    }
+    label(body,"收发日志",15)->margin.top=5;
+    listResults(body,"暂无收发记录",network,!commLog.empty(),false,[this](LayoutLinear* rows) {
+        Node& o=*rows;
+        for (int i=0;i<int(commLog.size());++i) {
+            RN(LayoutLinear,i) {
+                o.height=48; o.border.b.set(1,rule); o.padding.setAxis(5,10);
+                auto head=label(&o,commLog[i].direction+"   "+preview(commLog[i].text),14,ink,"head");
+                head->overflowEllipsis=true;
+                label(&o,commLog[i].detail,12,muted,"detail")->overflowEllipsis=true;
+            } REND;
+        }
+    });
+}
+
+void Hub::sshPage(LayoutLinear* body) {
+    Node& o=*body;
+    auto edit=[&](LayoutLinear* row,const Ref<EditText>& input,const char* hint,float width) {
+        input->width=width; input->height=34; input->placeholder=hint; input->padding.setAxis(0,8); row->placeKid(input.get());
+    };
+    auto text=[&](LayoutLinear* row,const char* value) { label(row,value,12,muted)->margin.right=6; };
+    RN(LayoutLinear,"header") {
+        o.height=52;
+        label(&o,"SSH 客户端管理器",21);
+        spacer(&o);
+        label(&o,sshStatus.empty()?"未连接":sshStatus,13,sshSession.running()?accent:muted,"status")->margin.right=10;
+        button(&o,save,"保存连接",Action::sshSave,0,true);
+        button(&o,launch,"连接",Action::sshConnect,0,true)->margin.left=7;
+        button(&o,closeIcon,"断开",Action::sshDisconnect)->margin.left=7;
+    } REND;
+    RN(LayoutLinear,"connection") {
+        o.height=42;
+        text(&o,"名称"); edit(&o,sshName,"生产服务器",92); text(&o,"主机"); edit(&o,sshHost,"192.168.1.10",132);
+        text(&o,"端口"); edit(&o,sshPort,"22",52); text(&o,"账号"); edit(&o,sshUser,"root",92); text(&o,"密码"); edit(&o,sshPassword,"留空使用已保存密码",145);
+    } REND;
+    RN(LayoutLinear,"jump") {
+        o.height=42;
+        text(&o,"中转"); edit(&o,sshJumpHost,"中转主机（可选）",132); text(&o,"端口"); edit(&o,sshJumpPort,"22",52);
+        text(&o,"账号"); edit(&o,sshJumpUser,"中转账号",92); text(&o,"密码"); edit(&o,sshJumpPassword,"留空使用已保存密码",145);
+        label(&o,"密码仅保存到 Windows 凭据管理器",12,muted)->margin.left=8;
+    } REND;
+    RN(LayoutLinear,"workspace") {
+        grow(&o); o.row().aiStretch(); o.margin.top=8; o.border.t.set(1,rule);
+        RN(ScrollArea,"profiles") {
+            o.width=174; o.padding.setAxis(8,7); o.border.r.set(1,rule); o.aiMaxOrStretch();
+            RN(LayoutLinear,"profileRows") {
+                o.column().aiMaxOrStretch();
+                label(&o,"已保存连接",13,muted)->margin.bottom=6;
+                for (int i=0;i<int(sshEntries.size());++i) {
+                    RN(LayoutLinear,std::format("profile:{}",i)) {
+                        o.height=38; o.margin.bottom=4;
+                        auto b=button(&o,network,preview(sshEntries[i].item.text),Action::sshSelect,i,
+                            sshEntries[i].item.id==sshSelected);
+                        b->width=NAN_F; b->needClip=true;
+                        button(&o,trash,"",Action::sshRemove,i,false,"删除连接");
+                    } REND;
+                }
+                if (sshEntries.empty()) label(&o,"暂无连接记录",13,muted)->setWrap(true);
+            } REND;
+        } REND;
+        RN(LayoutLinear,"main") {
+            grow(&o); o.column().aiMaxOrStretch(); o.padding.setAxis(8,10);
+            RN(LayoutLinear,"terminal") {
+                grow(&o); o.column().aiMaxOrStretch();
+                label(&o,"终端",13,muted)->margin.bottom=5;
+                o.placeKid(sshTerminal.get());
+            } REND;
+            RN(LayoutLinear,"command") {
+                o.height=40; o.margin.top=8; edit(&o,sshCommand,"输入远程命令，例如 uname -a",NAN_F);
+                button(&o,network,"发送命令",Action::sshCommand,0,true)->margin.left=8;
+            } REND;
+        } REND;
+        RN(LayoutLinear,"filesPane") {
+            o.width=256; o.padding.setAxis(8,9); o.border.l.set(1,rule); o.column().aiMaxOrStretch();
+            RN(LayoutLinear,"filesHeader") {
+                o.height=34; label(&o,"远程文件",14); spacer(&o); button(&o,refresh,"",Action::sshRefresh,0,false,"刷新目录");
+            } REND;
+            RN(LayoutLinear,"path") {
+                o.height=34; edit(&o,sshPath,"/home",NAN_F); button(&o,launch,"读取",Action::sshRefresh,0,true)->margin.left=6;
+            } REND;
+            RN(ScrollArea,"files") {
+                grow(&o); o.margin.top=7; o.aiMaxOrStretch();
+                RN(LayoutLinear,"fileRows") {
+                    o.column().aiMaxOrStretch();
+                    if (sshRemotePath!="/") button(&o,arrow,"..",Action::sshOpenDirectory,-1)->height=32;
+                    for (int i=0;i<int(sshFiles.size());++i) {
+                        auto& file=sshFiles[i];
+                        RN(LayoutLinear,i) {
+                            o.height=34; o.border.b.set(1,rule);
+                            auto open=button(&o,file.directory?folder:tools::file,preview(file.name),
+                                file.directory?Action::sshOpenDirectory:Action::sshDownload,i);
+                            open->width=150; open->needClip=true;
+                            if (!file.directory) button(&o,duplicate,"",Action::sshDownload,i,false,"下载文件");
+                        } REND;
+                    }
+                    if (sshFiles.empty()) label(&o,"尚未读取目录",12,muted)->setWrap(true);
+                } REND;
+            } REND;
+            button(&o,launch,"上传文件",Action::sshUpload,0,true)->margin.top=8;
+        } REND;
+    } REND;
+}
+
 void Hub::qrPage(LayoutLinear* body) {
     Node& o = *body;
     RN(LayoutLinear,"header") {
@@ -612,6 +978,9 @@ void Hub::mediaPage(LayoutLinear* body) {
 void Hub::treeResults(LayoutLinear* body, TreePanel* tree) {
     bool handles = page == Page::handles;
     field->placeholder = handles ? "搜索 HWND、类名或标题" : page == Page::pe ? "搜索结构体、字段或数值" :
+        page == Page::ports ? "搜索进程名、PID、地址或端口" :
+        page == Page::processTree ? "搜索进程名、PID、路径或启动参数" :
+        page == Page::portable ? "搜索 DLL、配置文件或路径" :
         page == Page::dependencies ? "搜索 DLL 或函数名" : page == Page::errors ? "错误码，如 5、0x80070005 或 -2147024891" : "搜索名称或属性";
     inputBar(body,duplicate,handles ? "复制句柄" : "复制所选",Action::copy,116,true);
     Node& o = *body;
@@ -794,11 +1163,21 @@ void Hub::react() {
         case Page::pin: pinPage(&o); break;
         case Page::launch: launchPage(&o); break;
         case Page::dependencies: filePage(&o,dependencies,"DLL 依赖",file); break;
+        case Page::portable: filePage(&o,portable,"程序便携化检查器",folder); break;
         case Page::pe: filePage(&o,structure,"PE 结构",folder); break;
         case Page::resources: filePage(&o,resources,"PE 资源",boxes); break;
         case Page::locks: filePage(&o,locks,"文件占用查询",fileLock); break;
         case Page::probe: case Page::automation: case Page::handles: handlesPage(&o); break;
         case Page::errors: case Page::displays: diagnosticsPage(&o); break;
+        case Page::processes: systemPage(&o,processes.get(),"进程与线程",network); break;
+        case Page::processTree: systemPage(&o,processTree.get(),"进程树分析器",network); break;
+        case Page::kernelHandles: systemPage(&o,kernelHandles.get(),"句柄查看器",boxes); break;
+        case Page::ports: systemPage(&o,ports.get(),"端口与连接",network); break;
+        case Page::server: serverPage(&o); break;
+        case Page::communication: communicationPage(&o); break;
+        case Page::ssh: sshPage(&o); break;
+        case Page::markdown: markdownPage(&o); break;
+        case Page::metadata: metadataPage(&o); break;
         case Page::qr: qrPage(&o); break;
         case Page::record: case Page::live: case Page::inspector: mediaPage(&o); break;
         }

@@ -1,7 +1,17 @@
 #include "Desktop.h"
+#include "StaticServer.h"
+#include "Heju.h"
+#include "ImageMetadata.h"
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <winhttp.h>
+#include <roapi.h>
 #include "Inspect.h"
+#include "SystemTools.h"
 #include "Qr.h"
 #include "Recording.h"
+#include "Communication.h"
+#include "Ssh.h"
 #include <dwmapi.h>
 #include "Ocr.h"
 #include "Core/App.h"
@@ -35,7 +45,216 @@ static void storage() {
     CHECK(db.payload(repeated) == blob && db.list(Page::history).size() == 51);
     CHECK(db.clear(Page::history) && db.list(Page::history).size() == 1);
     CHECK(db.remove(repeated) && db.list(Page::history).empty());
+    CHECK(db.add(Page::server,"目录",8080));
+    CHECK(db.add(Page::server,"目录",8081));
+    CHECK(db.add(Page::server,"目录",8080));
+    auto servers=db.list(Page::server);
+    CHECK(servers.size()==2 && servers[0].format==8080 && servers[1].format==8081);
     CHECK(hexColor(0xff102abc) == "#102ABC" && rgbColor(0xff102abc) == "rgb(16, 42, 188)");
+}
+
+static void balanceTest() {
+    HejuPoll poll;
+    constexpr ULONGLONG start=5000000000ULL;
+    CHECK(!poll.due(start));
+    poll.started(start);
+    CHECK(!poll.due(start+1799999) && poll.due(start+1800000));
+    poll.started(start+1800000);
+    poll.started(start+2000000); // Manual refresh resets the interval.
+    CHECK(!poll.due(start+3600000) && poll.due(start+3800000));
+    auto wake=start+9000000;
+    CHECK(poll.due(wake));
+    poll.started(wake);
+    CHECK(!poll.due(wake) && poll.due(wake+1800000));
+    poll.stop();
+    CHECK(!poll.due(wake+3600000));
+    CHECK(SUCCEEDED(RoInitialize(RO_INIT_SINGLETHREADED)));
+    auto account=hejuBalance(R"({"success":true,"message":"","data":{"remaining":120.5,"unit":"USD"}})");
+    CHECK(account.message==L"账号余额 $120.5000" && account.badge==L"120");
+    CHECK(hejuBalance(R"({"success":true,"data":{"total_available":3750000,"unlimited_quota":true}})").badge.empty());
+    CHECK(hejuBalance(R"({"success":true,"data":{"remaining":0,"unit":"CNY"}})").badge.empty());
+    CHECK(hejuBalance(R"({"success":false})").message.starts_with(L"查询失败"));
+    CHECK(hejuBalance("invalid").message==L"余额响应格式异常" && hejuBalance("invalid").badge.empty());
+    CHECK(hejuBalance(R"({"success":true,"data":{"remaining":0,"unit":"USD"}})").badge==L"0");
+    CHECK(hejuBalance(R"({"success":true,"data":{"remaining":0.001,"unit":"USD"}})").badge==L"<.01");
+    CHECK(hejuBalance(R"({"success":true,"data":{"remaining":0.25,"unit":"USD"}})").badge==L".25");
+    CHECK(hejuBalance(R"({"success":true,"data":{"remaining":1200,"unit":"USD"}})").badge==L"1.2k");
+    RoUninitialize();
+    for (int side:{16,20,24,32,48}) for (auto badge:{L"7.5",L"0",L"1.2k",L"120",L"!",L"<.01"}) {
+        auto icon=hejuIcon(badge,side);
+        ICONINFO ii{};
+        CHECK(icon && GetIconInfo(icon,&ii));
+        BITMAP bitmap{};
+        CHECK(GetObjectW(ii.hbmColor,sizeof(bitmap),&bitmap));
+        CHECK(bitmap.bmWidth==side && bitmap.bmHeight==side && bitmap.bmBitsPixel==32);
+        std::vector<DWORD> pixels(side*side);
+        CHECK(GetBitmapBits(ii.hbmColor,side*side*4,pixels.data())==side*side*4);
+        CHECK(std::all_of(pixels.begin(),pixels.end(),[](DWORD p){return (p>>24)==255;}));
+        CHECK(std::count_if(pixels.begin(),pixels.end(),[](DWORD p){return (p>>16&255)>200;})>=side/2);
+        DeleteObject(ii.hbmColor); DeleteObject(ii.hbmMask); DestroyIcon(icon);
+    }
+}
+
+static void communicationTest() {
+    std::string error;
+    auto bytes=parseHex("01 03 00 00 00 01",error);
+    CHECK(error.empty() && bytes.size()==6 && hexBytes(bytes)=="01 03 00 00 00 01");
+    CHECK(parseHex("0",error).empty() && !error.empty());
+    CHECK(modbusCrc(bytes)==0x0A84);
+    auto rtu=modbusRequest(false,1,1,3,0,2);
+    CHECK(rtu.size()==8 && rtu[6]==0xC4 && rtu[7]==0x0B);
+    auto tcp=modbusRequest(true,7,1,3,0,2);
+    CHECK(tcp.size()==12 && tcp[0]==0 && tcp[1]==7 && tcp[4]==0 && tcp[5]==6);
+    CHECK(describeModbus(tcp,true).find("功能码 3")!=std::string::npos);
+    ModbusSimulator simulator;
+    int port=24000+GetCurrentProcessId()%10000;
+    std::string start;
+    for (int i=0;i<20;++i) {
+        start=simulator.start(port+i,1);
+        if (start.empty()) { port+=i; break; }
+    }
+    CHECK(start.empty());
+    CommTransport client;
+    CHECK(client.openNetwork("127.0.0.1",port,false).empty());
+    auto response=client.exchange(modbusRequest(true,1,1,3,0,2),1000);
+    CHECK(response.ok && response.data.size()==13 && response.data[7]==3 && response.data[8]==4);
+    client.close(); simulator.stop();
+}
+
+static void sshTest() {
+    SshProfile source{"生产服务器","10.0.0.8","deploy",2222,"bastion.example","jump",2200,"/srv/app"};
+    SshProfile parsed;
+    CHECK(parseSshProfile(serializeSshProfile(source),parsed));
+    CHECK(parsed.name==source.name && parsed.host==source.host && parsed.user==source.user && parsed.port==2222 &&
+          parsed.jumpHost==source.jumpHost && parsed.jumpUser==source.jumpUser && parsed.jumpPort==2200 && parsed.remotePath==source.remotePath);
+    CHECK(!parseSshProfile("invalid",parsed));
+}
+
+static void metadataTest() {
+    namespace fs=std::filesystem;
+    using Microsoft::WRL::ComPtr;
+    CHECK(SUCCEEDED(CoInitialize(nullptr)));
+    struct Com {~Com(){CoUninitialize();}} com;
+    auto dir=fs::temp_directory_path()/std::format(L"ScreenTool-Meta-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    CHECK(fs::create_directory(dir));
+    struct Cleanup {fs::path dir; ~Cleanup(){std::error_code ec; fs::remove_all(dir,ec);}} cleanup{dir};
+    auto png=dir/L"原图.png", jpg=dir/L"照片.jpg";
+    snip::Pixels source{2,2,{0x80123456,0xff987654,0xff112233,0xffabcdef}};
+    CHECK(source.save(png.c_str()));
+    ComPtr<IWICImagingFactory> factory;
+    CHECK(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))));
+    {
+        ComPtr<IWICStream> stream;
+        ComPtr<IWICBitmapEncoder> encoder;
+        ComPtr<IWICBitmapFrameEncode> frame;
+        CHECK(SUCCEEDED(factory->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromFilename(jpg.c_str(),GENERIC_WRITE)));
+        CHECK(SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatJpeg,nullptr,&encoder)));
+        CHECK(SUCCEEDED(encoder->Initialize(stream.Get(),WICBitmapEncoderNoCache)));
+        CHECK(SUCCEEDED(encoder->CreateNewFrame(&frame,nullptr)) && SUCCEEDED(frame->Initialize(nullptr)));
+        auto fmt=GUID_WICPixelFormat24bppBGR;
+        CHECK(SUCCEEDED(frame->SetSize(2,2)) && SUCCEEDED(frame->SetPixelFormat(&fmt)));
+        CHECK(SUCCEEDED(frame->WritePixels(2,6,12,reinterpret_cast<BYTE*>(source.data.data()))));
+        CHECK(SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit()));
+    }
+    auto pixels=[&](const fs::path& file){
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        CHECK(SUCCEEDED(factory->CreateDecoderFromFilename(file.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnLoad,&decoder)));
+        CHECK(SUCCEEDED(decoder->GetFrame(0,&frame)));
+        std::vector<BYTE> bytes(16);
+        CHECK(SUCCEEDED(frame->CopyPixels(nullptr,8,16,bytes.data())));
+        return bytes;
+    };
+    for (auto path:{png,jpg}) {
+        auto image=readMetadata(path);
+        CHECK(image.properties.error.empty() && image.width==2 && image.height==2 && image.fields.size()>=6);
+        if (path==png) CHECK(image.preview.rgba.size()==16 && image.preview.rgba[3]==128);
+        auto copy=dir/(L"另存为"+path.extension().wstring());
+        std::vector<std::string> edits(image.fields.size());
+        edits[0]="日落 Ink"; edits[1]="作者; Ink"; edits[2]="描述";
+        edits[3]="中文; Test"; edits[4]="版权"; edits[5]="备注";
+        auto error=writeMetadata(image,edits,copy);
+        if (!error.empty()) throw std::runtime_error(image.format+": "+error);
+        CHECK(pixels(copy)==pixels(path));
+        CHECK(readMetadata(path).fields[0].text.empty());
+        auto edited=readMetadata(copy);
+        CHECK(edited.fields[0].text==edits[0] && edited.fields[3].text==edits[3]);
+        edits[0].clear();
+        error=writeMetadata(edited,edits,copy);
+        if (!error.empty()) throw std::runtime_error(image.format+" clear: "+error);
+        auto cleared=readMetadata(copy);
+        CHECK(cleared.fields[0].text.empty() && cleared.fields[5].text==edits[5]);
+        CHECK(pixels(copy)==pixels(path));
+        fs::last_write_time(copy,cleared.modified+std::chrono::seconds(2));
+        CHECK(!writeMetadata(cleared,edits,copy).empty());
+    }
+}
+
+static void staticFiles() {
+    namespace fs=std::filesystem;
+    CHECK(parsePort("1")==1 && parsePort("65535")==65535);
+    for (auto s:{"","0","-1","65536","123x","999999999999"}) CHECK(!parsePort(s));
+    auto dir=fs::temp_directory_path()/std::format(L"ScreenTool-静态-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    CHECK(fs::create_directory(dir));
+    struct Cleanup { fs::path dir; ~Cleanup(){std::error_code ec; fs::remove_all(dir,ec);} } cleanup{dir};
+    std::ofstream(dir/L"文件 &.txt")<<"test-content";
+    std::ofstream(dir/L".hidden")<<"private";
+    StaticServer server,other;
+    CHECK(!server.start(dir/L"missing",8080).empty());
+    int port=20000+GetCurrentProcessId()%20000;
+    for (int i=0;i<32 && !server.running();++i) {
+        if (server.start(dir,port).empty()) break;
+        ++port;
+    }
+    CHECK(server.running() && !other.start(dir,port).empty());
+    auto snapshot=inspectPorts();
+    bool wildcard=false;
+    wchar_t image[32768]{};
+    CHECK(GetModuleFileNameW(nullptr,image,std::size(image)));
+    auto exe=utf8(fs::path(image).filename().wstring());
+    for (const auto& group:snapshot.root.children) {
+        for (const auto& row:group.children) {
+            auto name=std::find_if(row.children.begin(),row.children.end(),[](auto& node){return node.label=="进程";});
+            CHECK(name!=row.children.end() && !name->value.empty() && name->detail==name->value);
+            CHECK(row.label.starts_with(name->value+"   PID "+row.value+"   "));
+            if (group.label.starts_with("TCP IPv4") && row.value==std::to_string(GetCurrentProcessId()) &&
+                row.label.find(std::format(" 0.0.0.0:{} ",port))!=row.label.npos) {
+                CHECK(name->value==exe);
+                wildcard=true;
+            }
+        }
+    }
+    CHECK(wildcard);
+    struct Handle { HINTERNET h; ~Handle(){if(h) WinHttpCloseHandle(h);} };
+    Handle session{WinHttpOpen(L"ScreenToolTest",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0)};
+    CHECK(session.h && WinHttpSetTimeouts(session.h,2000,2000,2000,2000));
+    auto request=[&](const wchar_t* url,DWORD expected,const wchar_t* method=L"GET",const wchar_t* address=L"127.0.0.1") {
+        Handle connection{WinHttpConnect(session.h,address,INTERNET_PORT(port),0)};
+        CHECK(connection.h);
+        Handle req{WinHttpOpenRequest(connection.h,method,url,nullptr,nullptr,nullptr,0)};
+        CHECK(req.h && WinHttpSendRequest(req.h,nullptr,0,nullptr,0,0,0) && WinHttpReceiveResponse(req.h,nullptr));
+        DWORD status{},size=sizeof(status);
+        CHECK(WinHttpQueryHeaders(req.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&size,nullptr));
+        if (status!=expected) throw std::runtime_error(std::format("{}: HTTP {}, expected {}",utf8(url),status,expected));
+        std::string result;
+        for (;;) {
+            char block[1024]; DWORD n{};
+            CHECK(WinHttpReadData(req.h,block,sizeof(block),&n));
+            if (!n) return result;
+            result.append(block,n);
+        }
+    };
+    auto html=request(L"/",200);
+    CHECK(html.find("文件 &amp;.txt")!=html.npos && html.find(".hidden")==html.npos);
+    CHECK(request(L"/%E6%96%87%E4%BB%B6%20%26.txt",200)=="test-content");
+    request(L"/.hidden",403);
+    request(L"/missing",404);
+    request(L"/",405,L"POST");
+    std::ofstream(dir/L"index.html")<<"index";
+    CHECK(request(L"/",200)=="index" && request(L"/",200,L"HEAD").empty());
+    auto address=serverAddress();
+    std::cout<<"HTTP test address: "<<address<<':'<<port<<std::endl;
+    CHECK(request(L"/",200,L"GET",wide(address).c_str())=="index");
 }
 
 static const TreeEntry& childNamed(const TreeEntry& parent, std::string_view prefix) {
@@ -109,8 +328,31 @@ static void extraTools() {
     CHECK(childNamed(inspectError("5").root,"符号名").value=="ERROR_ACCESS_DENIED");
     CHECK(!inspectError("4294967296").error.empty() && !inspectError("0xbet").error.empty());
     CHECK(!inspectDisplays().root.children.empty());
+    auto processes=inspectProcesses();
+    CHECK(processes.error.empty() && !processes.root.children.empty());
+    CHECK(std::any_of(processes.root.children.begin(),processes.root.children.end(),[](const auto& entry) {
+        return entry.value == std::to_string(GetCurrentProcessId());
+    }));
+    auto tree=inspectProcessTree();
+    CHECK(tree.error.empty() && tree.root.label.starts_with("进程树"));
+    std::function<const TreeEntry*(const TreeEntry&)> findPid=[&](const TreeEntry& node)->const TreeEntry* {
+        if (node.value==std::to_string(GetCurrentProcessId())) return &node;
+        for (auto& child:node.children) if (auto found=findPid(child)) return found;
+        return nullptr;
+    };
+    auto current=findPid(tree.root);
+    CHECK(current && std::any_of(current->children.begin(),current->children.end(),[](const auto& item){
+        return item.label=="进程详情";
+    }));
+    auto ports=inspectPorts();
+    CHECK(ports.error.empty() && !ports.root.children.empty());
+    auto handles=inspectKernelHandles();
+    CHECK(handles.error.empty() || !handles.root.label.empty());
     wchar_t path[32768]{};
     CHECK(GetModuleFileNameW(nullptr,path,std::size(path)));
+    auto portable=inspectPortable(path);
+    CHECK(portable.error.empty() && portable.root.label.starts_with("便携化检查") &&
+        portable.root.detail.find("个导入 DLL")!=portable.root.detail.npos);
     auto resources=inspectFile(path,FileView::resources);
     CHECK(resources.error.empty());
     const auto& icons=childNamed(resources.root,"ICON");
@@ -411,8 +653,9 @@ static void ocr() {
 int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string_view(argv[1]) == "--show-desktop") showDesktop();
+        else if (argc==2 && std::string_view(argv[1])=="--static-files") staticFiles();
         else if (argc==3 && std::string_view(argv[1])=="--record-test") recordTest(argv[2]);
-        else { storage(); inspectTools(); extraTools(); notes(); ocr(); }
+        else { storage(); balanceTest(); communicationTest(); sshTest(); metadataTest(); inspectTools(); extraTools(); notes(); ocr(); }
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

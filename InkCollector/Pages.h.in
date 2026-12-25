@@ -1,0 +1,5 @@
+#pragma once
+namespace collector {
+inline constexpr auto script = LR"INKJS(@extraction@)INKJS";
+inline constexpr auto demo = LR"INKHTML(@example@)INKHTML";
+}

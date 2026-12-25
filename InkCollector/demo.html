@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f8fb;font:14px 'Microsoft YaHei UI',sans-serif;color:#203047;padding:22px 28px}
+header,footer,article{display:flex;align-items:center;gap:16px}header{margin-bottom:18px}h1{font:600 22px Georgia;margin:0;letter-spacing:1px}header small{color:#64748b}header span{margin-left:auto;color:#146d60;background:#def6ef;padding:6px 10px;border-radius:16px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}article{background:white;border:1px solid #e1e7ee;padding:15px;border-radius:10px}i{flex:none;width:62px;height:84px;border-radius:3px 6px 6px 3px;background:linear-gradient(90deg,#0002 7%,transparent 8%),var(--paper);box-shadow:1px 3px 5px #28364c20;display:grid;place-items:center;color:#fff;font:italic 26px Georgia;position:relative}i:after{content:'';position:absolute;inset:9px 7px 9px 11px;border:1px solid #fffa;border-radius:24px 24px 0 0}h3{font-size:15px;margin:0}p{font-size:12px;color:#708196;margin:6px 0 9px}b{font-size:15px;color:#bb532f}footer{justify-content:center;margin:16px;color:#64748b}a{padding:6px 16px;background:white;border:1px solid #cbd8e6;border-radius:6px;color:#146d60;text-decoration:none}
+</style>
+<header><h1>FOLIO</h1><small>纸间书店 / 本月精选</small><span>离线示例</span></header>
+<main></main><footer></footer>
+<script>
+const page = __PAGE__;
+const books = [['在山海之间','旅行',48],['日光的形状','摄影',88],['城市的留白','建筑',56],['四季手记','散文',36],['星空来信','科普',62],['风的练习','诗歌',42],['海岛日历','旅行',58],['色彩的温度','设计',79],['缓慢的庭院','生活',39],['穿过雨林','自然',55],['微光地图','摄影',91],['木与石','建筑',65]];
+books.slice((page-1)*6,page*6).forEach(([title,category,price],i)=>{
+ const color=['#277d76','#e09250','#344b70','#ae5f54','#7977a6','#799074'][i];
+ document.querySelector('main').insertAdjacentHTML('beforeend',`<article class="book"><i aria-hidden="true" style="--paper:${color}">${(page-1)*6+i+1}</i><div><h3 data-label="书名">${title}</h3><p data-label="分类">${category}</p><b data-label="售价">¥ ${price}.00</b></div></article>`);
+});
+document.querySelector('footer').innerHTML=`第 ${page} / 2 页 ` + (page===1?'<a rel="next" href="https://example.invalid/2">下一页</a>':'已到末页');
+</script></html>

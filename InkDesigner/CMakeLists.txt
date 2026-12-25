@@ -1,0 +1,10 @@
+add_executable(ink_designer WIN32 Designer.cpp Preview.cpp main.cpp Designer.rc)
+target_link_libraries(ink_designer PRIVATE ink)
+target_link_libraries(ink_designer PRIVATE windowsapp)
+target_include_directories(ink_designer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../ink)
+
+if(BUILD_TESTING)
+    add_executable(ink_designer_tests tests.cpp Designer.cpp Preview.cpp Designer.rc)
+    target_link_libraries(ink_designer_tests PRIVATE ink windowsapp)
+    add_test(NAME ink_designer_tests COMMAND ink_designer_tests)
+endif()

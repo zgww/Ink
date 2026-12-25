@@ -272,7 +272,8 @@ void DockLayout::doDrop() {
 }
 
 void DockLayout::react() {
-	this->startInnerReact();
+	// Mount declarative layout cells before reconciling the generated tabs.
+	this->startInnerReact().placeOutKids();
 
 	this->eachThenWrapTab_forNakeDockItemInSplitter(this->root.get());
 	// this->root.printTree(0)

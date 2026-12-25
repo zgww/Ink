@@ -23,6 +23,7 @@ public:
     void setTree(Inspection tree);
     void filter(const std::string& text);
     bool hasTree() const { return !root.label.empty(); }
+    const std::string& rootLabel() const { return root.label; }
     std::string selection() const;
     const snip::Pixels* previewImage() const { return selected ? selected->thumbnail.get() : nullptr; }
     void draw_self(Canvas* canvas) override;

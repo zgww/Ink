@@ -105,11 +105,7 @@ static HMENU _buildNativeMenuRecursive(MenuNativeItem* item) {
 		if (kid->children->size() > 0) {
 			flags = MF_POPUP;
 			HMENU hSubMenu = _buildNativeMenuRecursive(kid);
-			AppendMenuW(hMenu, flags | MF_STRING, (UINT_PTR)hSubMenu, L">");
-			ModifyMenuW(hMenu, (UINT_PTR)hSubMenu, MF_POPUP | MF_STRING, (UINT_PTR)hSubMenu,
-				wlabel.c_str()
-
-			);
+			AppendMenuW(hMenu, flags | MF_STRING, (UINT_PTR)hSubMenu, wlabel.c_str());
 		} else {
 			AppendMenuW(hMenu, flags, (UINT_PTR)kid->commandId, wlabel.c_str());
 		}

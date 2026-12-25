@@ -130,7 +130,17 @@ bool captureClipboard(HWND owner, Store& store) {
         if (!p) continue;
         if (format == CF_UNICODETEXT) {
             auto str = reinterpret_cast<const wchar_t*>(p);
-            caption = utf8({str, wcsnlen(str, size / 2)});
+            std::wstring_view text(str,wcsnlen(str,size/sizeof(wchar_t)));
+            // A key copied for the tray dialog must not be saved in plaintext history.
+            const auto start=text.find_first_not_of(L" \r\n\t");
+            if (start!=text.npos) {
+                auto token=text.substr(start,text.find_last_not_of(L" \r\n\t")-start+1);
+                if (token.starts_with(L"sk-") && token.size()>=16 && token.find_first_of(L" \r\n\t")==token.npos) {
+                    GlobalUnlock(handle);
+                    return true;
+                }
+            }
+            caption = utf8(text);
         } else {
             if (format == CF_DIB && size >= sizeof(BITMAPINFOHEADER)) {
                 auto info = reinterpret_cast<const BITMAPINFOHEADER*>(p);

@@ -1,9 +1,12 @@
 #include "Hub.h"
 #include "Core/App.h"
+#include "Dialog/Toast.h"
 #include "View/Switch.h"
 #include "View/ImageView.h"
 #include "View/TextView.h"
 #include <iostream>
+#include <fstream>
+#include <shlobj.h>
 
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error(#expr); } while (false)
 
@@ -13,6 +16,21 @@ static Button* findButton(Node* parent, const std::string& name) {
     if (auto b = dynamic_cast<Button*>(parent); b && b->name == name) return b;
     for (int i = 0; i < parent->getChildrenCount(); ++i)
         if (auto result = findButton(parent->getChild(i),name)) return result;
+    return nullptr;
+}
+
+static ScrollArea* findOverflowScroll(Node* parent) {
+    if (auto area = dynamic_cast<ScrollArea*>(parent);
+        area && area->frame.width > 300 && area->contentCtx.height > area->frame.height) return area;
+    for (int i=0;i<parent->getChildrenCount();++i)
+        if (auto result = findOverflowScroll(parent->getChild(i))) return result;
+    return nullptr;
+}
+
+static tools::TreePanel* findTree(Node* parent,std::string_view prefix) {
+    if (auto tree=dynamic_cast<tools::TreePanel*>(parent); tree && tree->rootLabel().starts_with(prefix)) return tree;
+    for (int i=0;i<parent->getChildrenCount();++i)
+        if (auto result=findTree(parent->getChild(i),prefix)) return result;
     return nullptr;
 }
 
@@ -28,6 +46,14 @@ static void check() {
     win->setBorderless(true);
     CHECK((GetWindowLongPtrW(HWND(win->id), GWL_STYLE) & WS_CAPTION) == 0);
     auto hwnd = HWND(win->id);
+    // Inspect the actual resource without loading or changing user credentials.
+    auto dialog=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(200),hwnd,
+        [](HWND,UINT,WPARAM,LPARAM)->INT_PTR {return FALSE;},0);
+    CHECK(dialog && (GetWindowLongPtrW(GetDlgItem(dialog,201),GWL_STYLE)&ES_PASSWORD));
+    wchar_t caption[32]{};
+    CHECK(GetDlgItemTextW(dialog,IDOK,caption,std::size(caption)) && std::wstring_view(caption)==L"保存并查询");
+    CHECK(GetDlgItem(dialog,202) && GetDlgItem(dialog,IDCANCEL));
+    DestroyWindow(dialog);
     auto render = [&] { win->layout(); win->draw(); };
     render();
     auto logo = hub->findNodeByClass<ImageView>();
@@ -103,7 +129,147 @@ static void check() {
     render();
     press("显示器信息");
     CHECK(hub->findNodeByClass<tools::TreePanel>());
+    auto dropPath=[&](const std::filesystem::path& path) {
+        auto mem=GlobalAlloc(GHND,sizeof(DROPFILES)+(path.native().size()+2)*sizeof(wchar_t));
+        auto data=static_cast<DROPFILES*>(GlobalLock(mem));
+        CHECK(data);
+        data->pFiles=sizeof(DROPFILES); data->fWide=TRUE;
+        memcpy(data+1,path.c_str(),path.native().size()*sizeof(wchar_t));
+        GlobalUnlock(mem);
+        SendMessageW(hwnd,WM_DROPFILES,WPARAM(mem),0);
+        render();
+    };
+    auto root=std::filesystem::temp_directory_path()/std::format(L"ScreenToolUI-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    CHECK(std::filesystem::create_directory(root));
+    struct Cleanup { std::filesystem::path dir; ~Cleanup(){std::error_code ec; std::filesystem::remove_all(dir,ec);} } cleanup{root};
+    auto photo=root/L"元数据.png";
+    snip::Pixels sample{2,1,{0xff112233,0xffaabbcc}};
+    CHECK(sample.save(photo.c_str()));
+    press("图片元数据");
+    CHECK(findButton(hub.get(),"打开图片"));
+    dropPath(photo);
+    auto awaitPhoto=[&] {
+        auto deadline=GetTickCount64()+8000;
+        while (!findButton(hub.get(),"编辑元数据") && GetTickCount64()<deadline) {
+            insTimerMgr()->tick(100); insTimerMgr()->fire();
+            MSG msg{};
+            while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&msg);
+            render();
+            if (findButton(hub.get(),"保存") && win->toast) throw std::runtime_error(win->toast->message);
+        }
+        CHECK(findButton(hub.get(),"编辑元数据"));
+    };
+    awaitPhoto();
+    press("编辑元数据");
+    CHECK(findButton(hub.get(),"另存为"));
+    auto tag=hub->findNodeByClass<TextArea>();
+    click(tag);
+    for (auto c:std::wstring(L"图片标题")) SendMessageW(hwnd,WM_IME_CHAR,c,1);
+    press("作者");
+    CHECK(tag->value.empty());
+    press("标题");
+    CHECK(tag->value=="图片标题");
+    press("保存");
+    awaitPhoto();
+    CHECK(tools::readMetadata(photo).fields.at(0).text=="图片标题");
+    auto photoTree=hub->findNodeByClass<tools::TreePanel>();
+    CHECK(photoTree && photoTree->reveal("图片标题")>0);
+    auto md=root/L"测试.md";
+    std::ofstream(md,std::ios::binary)<<"\xef\xbb\xbf# 标题\n\n**正文**";
+    press("Markdown 编辑");
+    CHECK(findButton(hub.get(),"打开") && findButton(hub.get(),"另存为"));
+    dropPath(md);
+    auto source=hub->findNodeByClass<TextArea>();
+    auto output=hub->findNodeByClass<tools::MarkdownPreview>();
+    CHECK(source && output && source->frame.width>200 && output->frame.width>200 && output->frame.height>250);
+    CHECK(output->text().starts_with("标题\n\n正文"));
+    click(source);
+    SendMessageW(hwnd,WM_KEYDOWN,VK_END,1);
+    SendMessageW(hwnd,WM_KEYDOWN,VK_RETURN,1);
+    for (char ch:std::string("- [x] **Ink**")) SendMessageW(hwnd,WM_CHAR,ch,1);
+    render();
+    CHECK(output->text().find("☑  Ink")!=std::string::npos);
+    press("保存");
+    std::ifstream saved(md,std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(saved)),{});
+    CHECK(bytes=="\xef\xbb\xbf"+source->value);
+    saved.close();
     press("开发");
+    press("HTTP 静态服务");
+    CHECK(findButton(hub.get(),"选择目录"));
+    dropPath(root);
+    auto port=hub->findNodeByClass<EditText>();
+    CHECK(port && port->value=="8080");
+    port->setValue(std::to_string(20000+GetCurrentProcessId()%20000));
+    press("启动服务");
+    CHECK(findButton(hub.get(),"在浏览器打开") && findButton(hub.get(),"复制地址"));
+    press("停止");
+    press("启动");
+    press("常用");
+    press("Markdown 编辑");
+    CHECK(output->text().find("☑  Ink")!=std::string::npos);
+    press("开发");
+    auto waitSystemPage=[&](const char* name,const char* rootPrefix) {
+        press(name);
+        auto deadline=GetTickCount64()+12000;
+        while (GetTickCount64()<deadline) {
+            auto tree=hub->findNodeByClass<tools::TreePanel>();
+            if (tree && tree->rootLabel().starts_with(rootPrefix)) return;
+            insTimerMgr()->tick(100);
+            insTimerMgr()->fire();
+            MSG msg{};
+            while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&msg);
+            render();
+        }
+        throw std::runtime_error(name);
+    };
+    waitSystemPage("进程与线程","进程与线程");
+    waitSystemPage("进程树分析器","进程树");
+    auto processTree=hub->findNodeByClass<tools::TreePanel>();
+    CHECK(processTree && processTree->query.empty() && processTree->reveal(std::to_string(GetCurrentProcessId()))>=0 &&
+        processTree->selection()==std::to_string(GetCurrentProcessId()));
+    waitSystemPage("句柄查看器","内核句柄");
+    waitSystemPage("端口与连接","端口与连接");
+    click(field);
+    for (char c:std::string("screentool_ui_tests.exe")) SendMessageW(hwnd,WM_CHAR,c,1);
+    render();
+    auto connections=hub->findNodeByClass<tools::TreePanel>();
+    CHECK(connections && connections->query=="screentool_ui_tests.exe");
+    CHECK(connections->reveal(std::to_string(GetCurrentProcessId()))>0);
+    wchar_t executable[32768]{};
+    CHECK(GetModuleFileNameW(nullptr,executable,std::size(executable)));
+    press("程序便携化检查器");
+    dropPath(executable);
+    auto portable=findTree(hub.get(),"便携化检查");
+    auto portableDeadline=GetTickCount64()+12000;
+    while ((!portable || !portable->rootLabel().starts_with("便携化检查")) && GetTickCount64()<portableDeadline) {
+        insTimerMgr()->tick(100); insTimerMgr()->fire();
+        MSG msg{};
+        while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&msg);
+        render();
+        portable=findTree(hub.get(),"便携化检查");
+    }
+    CHECK(portable && portable->hasTree() && portable->rootLabel().starts_with("便携化检查"));
+    click(field);
+    for (char c:std::string("DLL")) SendMessageW(hwnd,WM_CHAR,c,1);
+    CHECK(portable->query=="DLL");
+    press("通信工作台");
+    CHECK(findButton(hub.get(),"Modbus 仿真") && findButton(hub.get(),"Modbus 助手"));
+    press("Modbus 仿真");
+    CHECK(findButton(hub.get(),"启动仿真") && findButton(hub.get(),"停止"));
+    press("Modbus 助手");
+    CHECK(findButton(hub.get(),"RTU 串口") && findButton(hub.get(),"发送读请求"));
+    press("串口助手");
+    CHECK(findButton(hub.get(),"打开") && findButton(hub.get(),"发送"));
+    press("网络助手");
+    CHECK(findButton(hub.get(),"TCP 客户端") && findButton(hub.get(),"UDP 客户端"));
+    press("SSH 客户端管理器");
+    CHECK(findButton(hub.get(),"保存连接") && findButton(hub.get(),"连接") &&
+          findButton(hub.get(),"发送命令") && findButton(hub.get(),"上传文件"));
+    press("HTTP 静态服务");
+    press("停止");
+    press("删除记录");
+    CHECK(!findButton(hub.get(),"启动"));
     press("窗口置顶");
     press("窗口探针");
     CHECK(findButton(hub.get(),"拖动准星"));
@@ -286,8 +452,8 @@ static void check() {
         SendMessageW(hwnd,WM_KEYDOWN,VK_RETURN,1);
     }
     render();
-    auto list = hub->findNodeByClass<ScrollArea>();
-    CHECK(list && list->contentCtx.height > list->frame.height);
+    auto list = findOverflowScroll(hub.get());
+    CHECK(list);
     auto rect = list->get_abs_rect();
     POINT p{LONG(rect.centerX()), LONG(rect.centerY())};
     ClientToScreen(hwnd,&p);

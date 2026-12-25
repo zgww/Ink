@@ -20,7 +20,8 @@ struct Inspection {
     std::string error;
 };
 
-enum class FileView { dependencies, structure, resources, locks };
+enum class FileView { dependencies, structure, resources, locks, portable };
+Inspection inspectPortable(const std::filesystem::path& path);
 Inspection inspectFile(const std::filesystem::path& path, FileView view = FileView::dependencies);
 std::vector<Item> windowChoices();
 Inspection inspectWindow(HWND root, DWORD pid);

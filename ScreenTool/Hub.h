@@ -1,4 +1,8 @@
 #pragma once
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
 #include "View/Button.h"
 #include "View/ScrollArea.h"
 #include "Core/Window.h"
@@ -11,6 +15,14 @@
 #include "TreePanel.h"
 #include "Recording.h"
 #include "Qr.h"
+#include "SystemTools.h"
+#include "StaticServer.h"
+#include "Heju.h"
+#include "Markdown.h"
+#include "ImageMetadata.h"
+#include "Communication.h"
+#include "Ssh.h"
+#include "View/Select.h"
 #include <future>
 #include <functional>
 
@@ -18,7 +30,14 @@ namespace tools {
 enum class Action { page, add, edit, mark, remove, select, clear, refresh, capture, copy, note,
                     rgb, favorite, quit, all, open, completed, hide, togglePin, minimize, maximize,
                     chooseFile, chooseWindow, group, probe, generateQr, saveQr, copyQr, copyText,
-                    stopRecord, closePreview, openInspector, openMovie, viewControls };
+                    stopRecord, closePreview, openInspector, openMovie, viewControls,
+                    chooseDirectory, startServer, restartServer, stopServer, openServer, copyServer,
+                    newMd, openMd, saveMd, saveMdAs,
+                      openImage, editMetadata, selectTag, cancelMetadata, saveImage, saveImageAs,
+                      communicationMode, communicationTransport, communicationOpen, communicationClose,
+                      communicationSend, communicationStart, communicationStop, communicationClear,
+                      sshConnect, sshDisconnect, sshSave, sshSelect, sshCommand, sshRefresh,
+                      sshUpload, sshDownload, sshOpenDirectory, sshRemove };
 class IconAtlas : public GuiObject {
     gc::GcMap<int, Image> images{this};
 public:
@@ -40,6 +59,70 @@ public:
 class Hub final : public LayoutLinear {
     HWND hwnd{};
     Store db;
+    std::map<int64_t,std::unique_ptr<StaticServer>> servers;
+    std::filesystem::path serverDirectory;
+    Ref<EditText> serverPort{this};
+    void serverPage(LayoutLinear* body);
+    void serverAction(Action a, int index);
+    void droppedPath(const std::filesystem::path& path);
+    Ref<TextArea> mdEditor{this};
+    Ref<MarkdownPreview> mdPreview{this};
+    std::filesystem::path mdPath;
+    bool mdDirty=false, mdBom=false;
+    void markdownPage(LayoutLinear* body);
+    bool confirmMarkdown();
+    bool markdownFile(Action command,std::filesystem::path path={});
+    ImageMetadata photo;
+    Ref<TreePanel> photoTree{this,gc::make<TreePanel>()};
+    Ref<Image> photoPreview{this};
+    Ref<TextArea> tagEditor{this,gc::make<TextArea>()};
+    std::vector<std::string> tagValues;
+    int selectedTag=-1;
+    std::future<ImageMetadata> photoJob;
+    bool savingPhoto=false;
+    void metadataPage(LayoutLinear* body);
+    bool confirmMetadata();
+    void imageAction(Action command,int index=0,std::filesystem::path path={});
+    void finishImage();
+    CommMode communicationModeValue = CommMode::modbusHelper;
+    int communicationTransportKind = 0;
+    Ref<EditText> commTarget{this}, commPort{this}, commBaud{this}, commUnit{this}, commFunction{this},
+        commAddress{this}, commCount{this}, commPayload{this};
+    std::vector<CommRecord> commLog;
+    CommTransport commTransport;
+    ModbusSimulator modbusSimulator;
+    bool commNetworkUdp = false;
+    uint16_t commTransaction = 1;
+    void communicationPage(LayoutLinear* body);
+    void communicationAction(Action command, int index=0);
+    void appendComm(std::string direction, std::string text, std::string detail={});
+    struct SshEntry { Item item; SshProfile profile; };
+    struct SshJob {
+        std::vector<SshFile> files;
+        std::string error;
+        std::string output;
+        bool ok = false;
+    };
+    std::vector<SshEntry> sshEntries;
+    std::vector<SshFile> sshFiles;
+    SshProfile sshDraft;
+    int64_t sshSelected = 0;
+    std::string sshRemotePath = "/";
+    std::string sshTerminalText;
+    std::string sshStatus;
+    Ref<EditText> sshName{this}, sshHost{this}, sshPort{this}, sshUser{this}, sshPassword{this};
+    Ref<EditText> sshJumpHost{this}, sshJumpPort{this}, sshJumpUser{this}, sshJumpPassword{this};
+    Ref<EditText> sshPath{this}, sshCommand{this};
+    Ref<TextArea> sshTerminal{this};
+    SshSession sshSession;
+    std::future<SshJob> sshJob;
+    void sshPage(LayoutLinear* body);
+    void sshAction(Action command, int index=0);
+    void loadSshEntries();
+    void updateSshDraft();
+    bool saveSshEntry();
+    void finishSshJob();
+    void appendSshOutput(const std::string& text);
     Notes notes;
     std::map<HWND,std::pair<DWORD,bool>> pins;
     Ref<EditText> field{this};
@@ -59,7 +142,7 @@ class Hub final : public LayoutLinear {
         FileView view;
         FilePage(GuiObject* owner, FileView view) : tree(owner,gc::make<TreePanel>()),view(view) {}
     } dependencies{this,FileView::dependencies}, structure{this,FileView::structure},
-      resources{this,FileView::resources}, locks{this,FileView::locks};
+      resources{this,FileView::resources}, locks{this,FileView::locks}, portable{this,FileView::portable};
     struct WindowPage {
         Ref<TreePanel> tree;
         Item target;
@@ -70,11 +153,15 @@ class Hub final : public LayoutLinear {
     FilePage* currentFile();
     WindowPage* currentWindow();
     std::future<Inspection> readingControls;
+    std::map<Page,std::future<Inspection>> systemReading;
+    TreePanel* systemTree(Page target);
+    Ref<TreePanel> processTree{this,gc::make<TreePanel>()};
     std::future<RECT> probeBounds;
     POINT probeCursor{};
     bool samplePending=false;
     void sampleProbe();
     Ref<TreePanel> monitors{this,gc::make<TreePanel>()}, errors{this,gc::make<TreePanel>()};
+    Ref<TreePanel> processes{this,gc::make<TreePanel>()}, kernelHandles{this,gc::make<TreePanel>()}, ports{this,gc::make<TreePanel>()};
     bool developer = false, probing = false;
     HWND outline{}, previewWindow{}, recordWindow{}, inspectorWindow{};
     std::string errorQuery, qrText, qrMessage, movieMessage;
@@ -108,7 +195,12 @@ class Hub final : public LayoutLinear {
     void tick();
     void pin(HWND window, DWORD pid);
     void trayMenu();
-    void addTray();
+    std::future<HejuBalance> balanceQuery;
+    HejuBalance balance;
+    HejuPoll balancePoll;
+    bool balancePopup=false;
+    void refreshBalance(bool popup);
+    void updateTray(bool popup=false,bool add=false);
     void record(bool enable);
     void finish();
     void sidebar(LayoutLinear* nav);
@@ -125,6 +217,7 @@ class Hub final : public LayoutLinear {
     void filePage(LayoutLinear* body, FilePage& state, const char* title, int glyph);
     void handlesPage(LayoutLinear* body);
     void diagnosticsPage(LayoutLinear* body);
+    void systemPage(LayoutLinear* body, TreePanel* tree, const char* title, int glyph);
     void qrPage(LayoutLinear* body);
     void mediaPage(LayoutLinear* body);
     void treeResults(LayoutLinear* body, TreePanel* tree);

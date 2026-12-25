@@ -37,7 +37,7 @@ std::vector<Item> Store::list(Page page) const {
 }
 
 int64_t Store::add(Page page, const std::string& text, int format, const std::string& blob) {
-    if (page == Page::color || page == Page::history || page == Page::launch) {
+    if (page == Page::color || page == Page::history || page == Page::launch || page == Page::server) {
         Query existing(db, "SELECT id FROM items WHERE page=? AND body=? AND format=? AND payload=?");
         existing.bind(1, int(page)); existing.bind(2, text); existing.bind(3, format);
         sqlite3_bind_blob(existing.stmt, 4, blob.data(), int(blob.size()), SQLITE_TRANSIENT);
@@ -67,6 +67,12 @@ int64_t Store::add(Page page, const std::string& text, int format, const std::st
 bool Store::update(const Item& item) {
     Query q(db, "UPDATE items SET body=?,marked=?,detail=? WHERE id=?");
     q.bind(1, item.text); q.bind(2, item.marked); q.bind(3, item.detail); q.bind(4, item.id);
+    return q.done();
+}
+bool Store::updateConfig(const Item& item, int format, const std::string& blob) {
+    Query q(db, "UPDATE items SET body=?,marked=?,format=?,detail=?,payload=? WHERE id=?");
+    q.bind(1, item.text); q.bind(2, item.marked); q.bind(3, format); q.bind(4, item.detail);
+    sqlite3_bind_blob(q.stmt, 5, blob.data(), int(blob.size()), SQLITE_TRANSIENT); q.bind(6, item.id);
     return q.done();
 }
 bool Store::remove(int64_t id) {
