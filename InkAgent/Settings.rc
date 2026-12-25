@@ -1,0 +1,20 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "Settings.h"
+ID_SETTINGS DIALOGEX 0, 0, 334, 231
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Ink Agent  ·  模型设置"
+FONT 10, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "Chat Completions 地址（域名根路径或 /v1 会自动补全）", -1, 14, 11, 300, 12
+    EDITTEXT ID_URL, 14, 25, 306, 17, ES_AUTOHSCROLL
+    LTEXT "模型名称", -1, 14, 50, 300, 12
+    EDITTEXT ID_MODEL, 14, 64, 306, 17, ES_AUTOHSCROLL
+    LTEXT "API 密钥（可留空，仅在本次运行中使用）", -1, 14, 89, 300, 12
+    EDITTEXT ID_KEY, 14, 103, 306, 17, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT "更改地址会清空密钥。请确认你信任此服务；发送后，模型会收到本会话的近期对话和所调用工具的结果。", -1, 14, 130, 306, 35
+    LTEXT "支持启用了工具调用的 OpenAI 兼容服务。", -1, 14, 169, 306, 15
+    PUSHBUTTON "使用本地工具", ID_LOCAL, 14, 197, 82, 22
+    PUSHBUTTON "取消", IDCANCEL, 164, 197, 65, 22
+    DEFPUSHBUTTON "使用 AI 模型", IDOK, 236, 197, 84, 22
+END

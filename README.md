@@ -14,6 +14,40 @@ ctest --test-dir build -C Release --output-on-failure
 
 调试时将两处 Release 换成 Debug。应用通过 CMake 的 `target_link_libraries(my_app PRIVATE ink)` 链接，目标会传递 gc 和 Windows 库依赖。旧版 `TreeSelfCtrlView` 从工作目录的 `asset` 子目录读取箭头 PNG，CMake 配置时会将其复制到 `build/ink/asset`。
 
+## Ink Agent
+
+[Ink Agent](InkAgent/) 是基于 Ink 的独立 Windows 桌面助手。支持多轮对话、模型工具调用、查看执行结果、停止任务、复制回复和管理本地会话。
+
+```powershell
+cmake --build build --config Release --target ink_agent ink_agent_tests
+ctest --test-dir build -C Release -R '^ink_agent_tests$' --output-on-failure
+.\build\InkAgent\Release\ink_agent.exe
+```
+
+首次运行默认使用**本地工具**。此模式按固定指令工作，不访问网络，也不需要模型或密钥。可以依次输入：
+
+```text
+计算 (128 + 36) * 0.85
+统计 你好，Ink！
+时间
+添加待办 周五前整理项目周报
+查看待办
+完成待办 1
+```
+
+**使用 AI**：点击左下角「模型设置」，填写支持工具调用的 OpenAI 兼容 Chat Completions 完整接口地址、模型名和服务所需的密钥，然后点击「使用 AI 模型」。例如输入「计算 12 件单价 38 元的商品打八折后的总价，并添加一条核对报价的待办」。模型可一次请求多个工具，并根据工具结果继续请求或给出最终回复。每次任务最多请求 6 次模型、执行 12 次工具。模型能调用上面六项工具，不能执行任意命令或读写其他文件。
+
+**流式输出**：AI 模式默认发送 `stream: true`，按收到的 SSE 事件逐段显示回复。工具名称和参数按调用编号拼接，收到完整响应后再执行。若服务直接返回普通 JSON，应用会一次显示完整回复。连接及等待响应头的超时为 90 秒，接收时连续 90 秒未收到数据也会超时。按 `Esc` 或点击「停止」可中止生成；已显示的片段可选中复制，不会写入历史或用于后续对话。
+
+也可以在启动前设置环境变量 `INK_AGENT_URL`、`INK_AGENT_MODEL`、`INK_AGENT_KEY`。配置地址或密钥会默认进入 AI 模式。默认地址为 `https://api.openai.com/v1/chat/completions`，模型为 `gpt-4.1-mini`；本机兼容服务可使用 `http://127.0.0.1:11434/v1/chat/completions` 等地址，模型名须与已部署的模型一致。应用不附带模型。修改地址会清空设置框中的密钥。
+
+**接口地址与 HTTP 301**：输入 `https://api.example.com` 或 `https://api.example.com/v1/` 时，应用会补全为 `https://api.example.com/v1/chat/completions`。自定义前缀如 `/api/v1` 会保留并追加 `/chat/completions`。远程服务要求 HTTPS。应用最多跟随 3 次同源的 301、302、307、308 跳转，保留 POST 请求体和鉴权信息。如果协议、主机或端口不同，应用会停止跳转。此时请核对服务商文档，填写最终接口地址，避免使用官网或控制台网址。
+
+- `Enter` 发送，`Shift+Enter` 换行，`Esc` 停止，`Ctrl+N` 新建会话。失败或停止时不会提交本轮待办修改，已发送的网络请求无法撤回。
+- AI 模式向所选服务发送当前输入、当前会话最近最多 12 轮问答（最多 64 KiB）和本轮调用的工具结果。会话列表按本地模式或服务地址与模型名隔离。待办只属于创建它的会话。
+- 默认在 `%LOCALAPPDATA%\InkAgent\history.json` 明文保存对话、工具结果、待办、模型名和接口地址，最多 100 个会话、每个 100 轮，文件上限 8 MiB。设置中的密钥不会写入历史。不要将密钥放入消息或地址。运行 `ink_agent.exe --temporary` 可跳过历史文件读写，临时会话在退出后清除。
+- 测试使用仅监听本机的模拟模型服务，验证实际 HTTP、工具调用、界面和会话保存，不依赖外部模型或真实密钥。
+
 ## Ink Gallery
 
 [Ink Gallery](ink/examples/gallery/) 是独立的原生控件示例程序。默认打开 `DataGrid`，也可以传入控件类名直接打开对应示例。只需构建 `ink_gallery` 即可运行，示例源码已嵌入程序。
